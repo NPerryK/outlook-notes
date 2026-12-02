@@ -10,7 +10,7 @@ var LZString=function(){var r=String.fromCharCode,o="ABCDEFGHIJKLMNOPQRSTUVWXYZa
   // ===================================================================
   // Configuration
   // ===================================================================
-  const VERSION = "4.1.0";
+  const VERSION = "4.1.1";
   const cdfLink = window.CdfLink;
   let cdfStatus = null, cdfPubTimer = 0;
   const PROP_KEY = "mailNotes";          // custom property on the item
@@ -2111,7 +2111,8 @@ var LZString=function(){var r=String.fromCharCode,o="ABCDEFGHIJKLMNOPQRSTUVWXYZa
     }
     const rowEl = (s) => {
       const hint = sortHint(def.id, s);
-      return h("li", null, h("button", { class: "row", onclick: () => openTag(s.name) },
+      return h("li", null, h("button", { class: "row", onclick: () => openTag(s.name),
+        oncontextmenu: (ev) => { ev.preventDefault(); popover(at(ev), [{ label: "Open label", onClick: () => openTag(s.name) }, { label: "Delete label…", danger: true, onClick: () => deleteTag(s.name) }]); } },
         h("div", { class: "row-top" }, tagChip(s.name),
           s.late ? h("span", { class: "pill overdue", text: s.late + " late" }) : (!st.byStage && s.stage) ? h("span", { class: "stage-tag", style: "--c:" + s.stage.color, text: s.stage.name }) : null),
         h("div", { class: "row-sub" },
@@ -2396,6 +2397,7 @@ var LZString=function(){var r=String.fromCharCode,o="ABCDEFGHIJKLMNOPQRSTUVWXYZa
             items.push({ label: gccId(s.name) ? "Open in GCC" : "Add GCC link…", onClick: () => openGcc(s.name) });
             items.push({ label: "CDF files…", onClick: () => filesMenu(at(ev), s.name) });
           }
+          items.push({ label: "Delete label…", danger: true, onClick: () => deleteTag(s.name) });
           popover(at(ev), items);
         },
       }, h("bdi", { class: "rail-name", text: s.name }), h("span", { class: "rail-meta", text: r.t }))));
@@ -2527,19 +2529,32 @@ var LZString=function(){var r=String.fromCharCode,o="ABCDEFGHIJKLMNOPQRSTUVWXYZa
     applyTagChangeHere("Label renamed");
     openTag(t);
   }
-  async function deleteTag() {
-    const name = openTagName;
-    const yes = await confirmDialog("Delete label?", "Are you sure you want to delete the label “" + name +
-      "”? It will be removed from all notes. The notes themselves are kept.", "Delete label");
+  async function deleteTag(nameArg) {
+    const name = typeof nameArg === "string" ? nameArg : openTagName;
+    if (!name) return;
+    const idx = getIndex();
+    const labKeys = Object.keys(idx).filter((k) => idx[k].lab && (idx[k].lb || []).some((t) => lc(t) === lc(name)));
+    const labNotes = labKeys.reduce((n, k) => n + (idx[k].n || []).length, 0);
+    const emails = tagRows(name).filter((r) => !isLabelEntry(r.e)).length;
+    const yes = await confirmDialog("Delete label “" + name + "”?",
+      "It will be removed from " + pl(emails, "email") + " and their notes – the emails and notes themselves are kept." +
+      (labNotes ? " " + pl(labNotes, "note") + " written on the label itself will be deleted." : "") +
+      " Its 🏷 category is removed from Outlook's category list.", "Delete label");
     if (!yes) return;
     const st = getTagStore();
-    st.removed.push(name);
-    delete st.stages[name];
+    if (!st.removed.some((x) => lc(x) === lc(name))) st.removed.push(name);
+    Object.keys(st.stages).forEach((k) => { if (lc(k) === lc(name)) delete st.stages[k]; });
     st.names = st.names.filter((x) => lc(x) !== lc(name));
-    Object.keys(st.renamed).forEach((k) => { if (lc(k) === lc(name)) delete st.renamed[k]; });
+    Object.keys(st.renamed).forEach((k) => { if (lc(k) === lc(name) || lc(st.renamed[k]) === lc(name)) delete st.renamed[k]; });
+    if (st.gcc) delete st.gcc[lc(name)];
     saveTagStore(st);
-    applyTagChangeHere("Label deleted");
-    openTagName = null;
+    if (labKeys.length) { labKeys.forEach((k) => delete idx[k]); setIndex(idx); }
+    // the email open now: drop the label and its category here too
+    if (ctx && props && emailTags.some((x) => lc(x) === lc(name))) { emailTags = emailTags.filter((x) => lc(x) !== lc(name)); lblAt = Date.now(); persist(null); }
+    safely("masterCat", () => { const mc = MB().masterCategories; if (mc && mc.removeAsync) mc.removeAsync([TAG_PREFIX + name], () => {}); });
+    applyTagChangeHere("Label “" + name + "” deleted");
+    if (openTagName && lc(openTagName) === lc(name)) openTagName = null;
+    refreshBadges();
     renderTags();
   }
   function applyTagChangeHere(msg) {
