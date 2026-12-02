@@ -601,6 +601,9 @@
     body.is-compose .dropzone { display: flex; }
     .dropzone.over { display: flex; border-color: var(--blue); background: var(--blue-soft); color: var(--blue-ink); }
     #tagGcc.dim { color: var(--ink3); }
+    .pintip { display: flex; gap: 8px; align-items: flex-start; margin: 0 0 10px; padding: 8px 10px; border-radius: 6px; background: var(--blue-soft); color: var(--ink); font-size: 12px; }
+    .pintip[hidden] { display: none; }
+    .pintip .linkbtn { flex: none; }
     .cdf-sync-actions { display: flex; flex-wrap: wrap; gap: 6px; margin-block: 6px; }
     .cdf-status-row { margin-block: 8px; }
     .cdf-excel-note { margin-top: 4px; white-space: pre-wrap; overflow-wrap: anywhere; }
@@ -696,6 +699,10 @@
         <button class="linkbtn" id="replyDismiss">Not now</button>
       </div>
 
+      <div class="pintip" id="pinTip" hidden>
+        <span><b>Tip:</b> pin this pane (📌 at the top) and every email you read joins its label automatically. Emails you send join their label when you press Send.</span>
+        <button class="linkbtn small" id="pinTipOk" type="button">Got it</button>
+      </div>
       <div class="reqs rq" id="reqBox" hidden>
         <div class="rq-head" id="reqHead"></div>
         <ul id="reqList"></ul>
@@ -983,6 +990,6 @@
   </div>
   <div class="toast" id="toast" role="status" aria-live="polite"></div>
   <script src="cdf-link.js?v=3.4.0"></script>
-  <script src="my-notes.js?v=4.0.0"></script>
+  <script src="my-notes.js?v=4.1.0"></script>
 </body>
 </html>

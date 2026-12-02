@@ -10,7 +10,7 @@ var LZString=function(){var r=String.fromCharCode,o="ABCDEFGHIJKLMNOPQRSTUVWXYZa
   // ===================================================================
   // Configuration
   // ===================================================================
-  const VERSION = "4.0.0";
+  const VERSION = "4.1.0";
   const cdfLink = window.CdfLink;
   let cdfStatus = null, cdfPubTimer = 0;
   const PROP_KEY = "mailNotes";          // custom property on the item
@@ -528,6 +528,7 @@ var LZString=function(){var r=String.fromCharCode,o="ABCDEFGHIJKLMNOPQRSTUVWXYZa
   const startWatch = setTimeout(() => { if (!started) showStartProblem(true); }, 10000);
   Office.onReady((info) => {
     clearTimeout(startWatch);
+    if (!document.getElementById("notes")) return; // the background page that handles Send has no pane
     if (POPOUT) { safely("popout", startPopout); started = true; return; }
     if (info.host !== Office.HostType.Outlook) return;
     safely("ItemChanged", () => MB().addHandlerAsync(Office.EventType.ItemChanged, loadItem));
@@ -547,6 +548,77 @@ var LZString=function(){var r=String.fromCharCode,o="ABCDEFGHIJKLMNOPQRSTUVWXYZa
     setTimeout(() => { started = true; if (!startErrors.length) { const b = $("startBox"); if (b) b.hidden = true; } }, 1500);
     setTimeout(() => safely("cdfLink", wireCdfLink), 0); // optional; must not delay the notes
   });
+  // ===================================================================
+  // On Send (runs in the background, the pane doesn't have to be open):
+  // the email joins the labels its subject names (CDF 938) and the labels of its conversation,
+  // gets their 🏷 categories, and shows in the labels' timelines as "Me" until the sent copy is opened.
+  // It never stops the email from going out.
+  function onMessageSendHandler(event) {
+    let finished = false;
+    const finish = () => { if (finished) return; finished = true; try { event.completed({ allowEvent: true }); } catch (e) { /* already done */ } };
+    const guard = setTimeout(finish, 9000);
+    const end = () => { clearTimeout(guard); finish(); };
+    try {
+      const item = Office.context.mailbox.item;
+      const st = getTagStore();
+      if (!st.autoLabel || !Office.context.roamingSettings) return end();
+      const conv = item.conversationId || "";
+      item.subject.getAsync((r) => {
+        const subj = ok(r) ? r.value || "" : "";
+        item.loadCustomPropertiesAsync((pr) => { try {
+          const cp = ok(pr) ? pr.value : null;
+          let lb = [], off = [];
+          try {
+            const x = JSON.parse((cp && cp.get(LBL_KEY)) || "null");
+            if (x && Array.isArray(x.t)) lb = x.t.filter((t) => typeof t === "string");
+            if (x && Array.isArray(x.x)) off = x.x.filter((t) => typeof t === "string");
+          } catch (e) { /* none yet */ }
+          const before = lb.length;
+          const take = (t) => { if (t && !lb.some((y) => lc(y) === lc(t)) && !off.some((y) => lc(y) === lc(t))) lb.push(t); };
+          const names = allTagNames();
+          refsOf(subj, parsePrefixes(getPrefs().prefixes)).forEach((ref) => take(names.find((x) => lc(x) === lc(ref))));
+          if (conv) allEntries().forEach((e) => { if (e.v.cv === conv && !isLabelEntry(e)) e.tags.forEach(take); });
+          if (!lb.length) return end();
+          const now = Date.now();
+          const steps = [];
+          // 1. labels on the email itself
+          if (cp && lb.length !== before) { cp.set(LBL_KEY, JSON.stringify({ t: lb, u: now, x: off })); steps.push((next) => cp.saveAsync(() => next())); }
+          // 2. 🏷 categories (they travel with the sent copy)
+          if (st.cats && item.categories && item.categories.addAsync) {
+            const cats = lb.map((t) => TAG_PREFIX + t);
+            steps.push((next) => ensureMasterCategories(cats, () => item.categories.addAsync(cats, () => next())));
+          }
+          // 3. the labels' timelines: a "Me" entry, replaced when the sent copy is opened
+          steps.push((next) => {
+            const d = getDrafts();
+            let key = cp && cp.get(DKEY_PROP);
+            const idx = getIndex();
+            if (key && d[key]) {
+              // the pane was open while writing: update what it already recorded
+              d[key].lb = lb.slice(); d[key].s = subj; d[key].at = now;
+              if (d[key].ik && idx[d[key].ik]) { idx[d[key].ik].lb = lb.slice(); idx[d[key].ik].s = subj; idx[d[key].ik].u = now; }
+            } else {
+              key = key || newId();
+              const ik = "sent:" + key;
+              d[key] = { s: subj, at: now, n: [], lb: lb.slice(), ik };
+              idx[ik] = { draft: 1, s: subj, f: "Me", r: now, u: now, cv: conv || undefined, lb: lb.slice(), n: [] };
+              if (cp && !cp.get(DKEY_PROP)) cp.set(DKEY_PROP, key);
+              try { item.internetHeaders.setAsync({ [HDR]: key }, () => {}); } catch (e) { /* no header support */ }
+            }
+            Object.keys(d).forEach((k) => { if (now - (d[k].at || 0) > 21 * DAY) delete d[k]; });
+            RS().set(DRAFTS_KEY, d);
+            setIndex(idx);
+            clearTimeout(saveTimer);
+            RS().saveAsync(() => next());
+          });
+          const run = (i) => (i < steps.length ? steps[i](() => run(i + 1)) : end());
+          run(0);
+        } catch (e) { end(); } });
+      });
+    } catch (e) { end(); }
+  }
+  try { if (typeof Office !== "undefined" && Office.actions && Office.actions.associate) Office.actions.associate("onMessageSendHandler", onMessageSendHandler); } catch (e) { /* not in this host */ }
+
   // ----- pop-out window: the same app, fed by the pane -----
   let popDialog = null, popTimer = 0, popPing = 0;
   // the window only works while this pane is alive: when the pane closes or reloads, close the window with it
@@ -3585,6 +3657,11 @@ var LZString=function(){var r=String.fromCharCode,o="ABCDEFGHIJKLMNOPQRSTUVWXYZa
     $("tagNew").onclick = newTag;
     $("tagBack").onclick = () => { openTagName = null; renderTags(); renderRail(); };
     $("loadRetry").onclick = () => loadItem();
+    safely("pinTip", () => {
+      const st = getTagStore();
+      $("pinTip").hidden = !!st.pinTip;
+      $("pinTipOk").onclick = () => { const t = getTagStore(); t.pinTip = 1; saveTagStore(t); $("pinTip").hidden = true; };
+    });
     $("tagGcc").onclick = () => openGcc(openTagName);
     $("tagGccSet").onclick = () => { const st = getTagStore(); if (st.gcc) delete st.gcc[lc(openTagName)]; saveTagStore(st); openGcc(openTagName); };
     $("tagFolder").onclick = () => filesMenu($("tagFolder"), openTagName);
