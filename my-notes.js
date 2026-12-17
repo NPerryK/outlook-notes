@@ -10,7 +10,7 @@ var LZString=function(){var r=String.fromCharCode,o="ABCDEFGHIJKLMNOPQRSTUVWXYZa
   // ===================================================================
   // Configuration
   // ===================================================================
-  const VERSION = "4.3.0";
+  const VERSION = "4.3.1";
   const cdfLink = window.CdfLink;
   let cdfStatus = null, cdfPubTimer = 0;
   const PROP_KEY = "mailNotes";          // custom property on the item
@@ -1670,11 +1670,13 @@ var LZString=function(){var r=String.fromCharCode,o="ABCDEFGHIJKLMNOPQRSTUVWXYZa
     }
   }
   // the newest email we know of in an email's conversation (the email itself when it is the newest)
+  // can Outlook open this entry? (not a note on a label, not your reply recorded at Send before its sent copy was seen)
+  const openable = (e) => !!(e && e.id && !e.v.draft && !isLabelEntry(e));
   function latestInThread(e) {
     if (!e || !e.v.cv || isLabelEntry(e)) return e;
-    let best = e;
-    allEntries().forEach((x) => { if (x.v.cv === e.v.cv && !x.v.draft && (x.v.r || 0) > (best.v.r || 0)) best = x; });
-    return best;
+    let best = openable(e) ? e : null;
+    allEntries().forEach((x) => { if (x.v.cv === e.v.cv && openable(x) && (!best || (x.v.r || 0) > (best.v.r || 0))) best = x; });
+    return best || e;
   }
   // A new email or reply you write: when its subject names a label's number (CDF 938), the email joins that label
   let subjWatch = 0;
@@ -1716,10 +1718,13 @@ var LZString=function(){var r=String.fromCharCode,o="ABCDEFGHIJKLMNOPQRSTUVWXYZa
   }
   function openEntry(e) {
     if (isLabelEntry(e)) { switchTab("tag"); return openTag((e.v.lb || [e.v.s])[0]); }
-    if (!e.v.draft) return openEmail(e.id);
-    const others = allEntries().filter((x) => x.v.cv && x.v.cv === e.v.cv && !x.v.draft).sort((a, b) => (b.v.r || 0) - (a.v.r || 0));
-    if (others.length) { openEmail(others[0].id); toast("Your reply is in Sent Items; opened the latest email of the thread"); }
-    else openEmail(e.id);
+    if (openable(e)) return openEmail(e.id);
+    // your reply: open the conversation it belongs to (Outlook shows your reply in it)
+    const others = allEntries().filter((x) => x.v.cv && x.v.cv === e.v.cv && openable(x)).sort((a, b) => (b.v.r || 0) - (a.v.r || 0));
+    if (others.length) return openEmail(others[0].id);
+    // a new email you sent, not opened since: its copy is in Sent Items; copy its subject to find it there
+    copyPlain('"' + String(e.v.s || "").replace(/"/g, "") + '"');
+    toast("Your email is in Sent Items – its subject is copied for Outlook's search");
   }
   function openLatest(e) {
     if (isLabelEntry(e)) return openEntry(e);
@@ -1842,18 +1847,27 @@ var LZString=function(){var r=String.fromCharCode,o="ABCDEFGHIJKLMNOPQRSTUVWXYZa
     return k ? { key: k, v: idx[k] } : null;
   }
   function openEmail(id, done) {
+    if (!id) { if (done) done(false, "no email to open"); return; }
     if (POPOUT) { popOpen(id); return; }
     safely("openedFlag", () => { const ls = localStore(); if (ls) ls.setItem("myNotesOpened", JSON.stringify({ id, at: Date.now() })); });
     const mb = MB();
     const lost = (why) => {
       const e = entryById(id);
+      // same conversation, another email that opens: Outlook shows the whole thread, this email included
+      const sib = e && e.v.cv ? allEntries().filter((x) => x.v.cv === e.v.cv && x.key !== e.key && openable(x)).sort((a, b) => (b.v.r || 0) - (a.v.r || 0)) : [];
+      if (sib.length && !lost.triedSib) {
+        lost.triedSib = true;
+        return idVariants(sib[0].id).reduceRight((nxt, sid) => () => mb.displayMessageFormAsync(sid, (r) => (ok(r) ? done && done(true) : nxt())), () => lostFinal(why, e))();
+      }
+      lostFinal(why, e);
+    };
+    const lostFinal = (why, e) => {
       const subj = e && e.v.s ? e.v.s : "";
       const manual = () => {
         const q = subj ? '"' + subj.replace(/"/g, "") + '"' : "";
-        const msg = subj
-          ? "Outlook can't find this email where it was – it was probably moved to another folder. Its subject is copied: paste it in Outlook's search (search “All folders”). Once you open it, My Notes remembers its new place." +
-            (getTagStore().graphId ? "" : " To have My Notes find moved emails by itself, set up Reports → Find moved emails.")
-          : "Outlook can't find this email. It may have been moved or deleted.";
+        const msg = (subj
+          ? "Outlook didn't open this email. Its subject is copied – paste it in Outlook's search; once you open it, My Notes remembers it and opens it next time."
+          : "Outlook didn't open this email.") + (why ? " Outlook said: “" + String(why).slice(0, 160) + "”." : "");
         if (q) copyPlain(q);
         if (done) done(false, subj ? "it was probably moved – its subject is copied, paste it in Outlook's search" : why);
         else dialog({ title: "Email not found", text: msg, ok: "OK", alert: true });
@@ -2562,13 +2576,15 @@ var LZString=function(){var r=String.fromCharCode,o="ABCDEFGHIJKLMNOPQRSTUVWXYZa
     // timeline: newest first
     const box = $("tagMails");
     box.innerHTML = "";
-    const newest = rows.filter((r) => !isLabelEntry(r.e)).sort((a, b) => (b.e.v.r || b.e.v.u || 0) - (a.e.v.r || a.e.v.u || 0))[0];
+    const byDate = rows.filter((r) => !isLabelEntry(r.e)).sort((a, b) => (b.e.v.r || b.e.v.u || 0) - (a.e.v.r || a.e.v.u || 0));
+    const newest = byDate.find((r) => openable(r.e));
+    const mine = byDate[0] && byDate[0].e.v.draft ? byDate[0].e : null; // your reply, sent after the latest email you received
     if (newest) {
       const l = latestInThread(newest.e);
       box.appendChild(h("button", { class: "latest", title: "Open the latest email of this label", onclick: () => openEmail(l.id) },
         h("span", { class: "latest-k", text: "Latest email" }),
         h("span", { class: "latest-s" }, ic(l.v.mt ? "cal" : "mail", 13), h("bdi", { text: l.v.s || "(no subject)" })),
-        h("span", { class: "latest-m muted", text: [l.v.f, fmtShort(l.v.r || l.v.u || Date.now())].filter(Boolean).join(" · ") })));
+        h("span", { class: "latest-m muted", text: [l.v.f, fmtShort(l.v.r || l.v.u || Date.now())].filter(Boolean).join(" · ") + (mine ? " · you replied " + fmtShort(mine.v.r || mine.v.u) : "") })));
     }
     if (rows.length) box.appendChild(h("div", { class: "flabel", style: "margin:14px 0 6px", text: "Timeline" }));
     const tl = h("ol", { class: "timeline" });
