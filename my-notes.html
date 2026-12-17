@@ -521,6 +521,19 @@
     .rail-title:hover { color: var(--ink); }
     .rail-title span { font-weight: 500; color: var(--ink3); }
     .rail-list { list-style: none; margin: 0; padding: 4px 0 24px; overflow-y: auto; flex: 1; scrollbar-width: thin; }
+    .rail-item.m-today { --sc: #e0602b; background: color-mix(in srgb, #e0602b 9%, transparent); }
+    .rail-item.m-soon { --sc: #d9a400; }
+    .markbtn { margin-inline-start: 8px; border: 1px dashed var(--rule); border-radius: 99px; background: none; padding: 2px 10px; font-size: 12px; color: var(--ink2); vertical-align: middle; }
+    .markbtn:hover { border-color: var(--ink3); color: var(--ink); }
+    .markbtn.on { border-style: solid; font-weight: 600; color: var(--ink); }
+    .markbtn.m-today { border-color: #e0602b; background: color-mix(in srgb, #e0602b 12%, transparent); }
+    .markbtn.m-soon { border-color: #d9a400; background: color-mix(in srgb, #d9a400 12%, transparent); }
+    .today-sec.marked { margin: 10px 0 14px; }
+    .mk-list { list-style: none; margin: 4px 0 0; padding: 0; }
+    .mk-row { display: flex; align-items: center; gap: 8px; padding: 6px 8px; border-inline-start: 3px solid var(--sc, var(--rule)); border-bottom: 1px solid var(--rule2); }
+    .mk-row.m-today { --sc: #e0602b; } .mk-row.m-soon { --sc: #d9a400; }
+    .mk-name { display: flex; gap: 6px; align-items: center; border: 0; background: none; padding: 0; font-weight: 600; color: var(--ink); min-width: 0; }
+    .mk-mail { margin-inline-start: auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; }
     .rail-cols { flex: 1; min-height: 0; display: flex; }
     .rail-col { flex: 1; min-width: 0; display: flex; flex-direction: column; }
     .rail-col2 { display: none; border-inline-start: 1px solid var(--rule); }
@@ -674,7 +687,7 @@
       <div class="tb-subj"><span class="ic" id="tbIcon"></span><div id="subject">Loading…</div></div>
       <div class="tb-row">
         <div class="tb-cell"><span class="tb-k">Notes</span><span class="tb-v" id="tbNotes">–</span></div>
-        <div class="tb-cell" id="tbDueCell" title="The nearest due date of the open notes on this email"><span class="tb-k">Next due date</span><span class="tb-v" id="tbDue">–</span></div>
+        <button class="tb-cell link" id="tbDueCell" type="button" title="The nearest due date of the open notes on this email"><span class="tb-k">Next due date</span><span class="tb-v" id="tbDue">–</span></button>
         <button class="tb-cell" id="tbThreadCell" title="Notes written on other emails of this conversation (earlier emails, replies, forwards)"><span class="tb-k">Other emails in thread</span><span class="tb-v" id="tbThread">–</span></button>
       </div>
       <div class="tb-labels" id="elRow" hidden>
@@ -1020,6 +1033,6 @@
   </div>
   <div class="toast" id="toast" role="status" aria-live="polite"></div>
   <script src="cdf-link.js?v=3.4.0"></script>
-  <script src="my-notes.js?v=4.4.0"></script>
+  <script src="my-notes.js?v=4.5.0"></script>
 </body>
 </html>

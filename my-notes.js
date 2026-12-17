@@ -10,7 +10,7 @@ var LZString=function(){var r=String.fromCharCode,o="ABCDEFGHIJKLMNOPQRSTUVWXYZa
   // ===================================================================
   // Configuration
   // ===================================================================
-  const VERSION = "4.4.0";
+  const VERSION = "4.5.0";
   const cdfLink = window.CdfLink;
   let cdfStatus = null, cdfPubTimer = 0;
   const PROP_KEY = "mailNotes";          // custom property on the item
@@ -2173,11 +2173,34 @@ var LZString=function(){var r=String.fromCharCode,o="ABCDEFGHIJKLMNOPQRSTUVWXYZa
     const def = TAG_SORTS.find((x) => x.id === st.sort) || TAG_SORTS[0];
     return { def, dir: st.sortDir === "asc" || st.sortDir === "desc" ? st.sortDir : def.dir };
   }
+  // ----- marks on labels: what you want to answer today, or soon -----
+  const MARKS = { today: { icon: "🔥", name: "Answer today", cls: "m-today" }, soon: { icon: "⭐", name: "Answer soon", cls: "m-soon" } };
+  function markOf(name, st) { const m = ((st || getTagStore()).marks || {})[lc(name)]; return m && MARKS[m.lvl] ? m : null; }
+  function setMark(name, lvl) {
+    const st = getTagStore();
+    st.marks = Object.assign({}, st.marks || {});
+    if (lvl) st.marks[lc(name)] = { name, lvl, at: Date.now() }; else delete st.marks[lc(name)];
+    saveTagStore(st);
+    refreshBadges();
+    if (tab === "tag") renderTags(); if (tab === "today") renderToday();
+    toast(lvl ? MARKS[lvl].icon + " " + name + ": " + MARKS[lvl].name.toLowerCase() : "Mark removed from " + name);
+  }
+  function markItems(name) {
+    const m = markOf(name);
+    const it = [];
+    if (!m || m.lvl !== "today") it.push({ label: "🔥 Answer today", onClick: () => setMark(name, "today") });
+    if (!m || m.lvl !== "soon") it.push({ label: "⭐ Answer soon", onClick: () => setMark(name, "soon") });
+    if (m) it.push({ label: "Clear mark", hint: "answered", onClick: () => setMark(name, null) });
+    return it;
+  }
   function applySort(stats, st) {
     const { def, dir } = sortChoice(st);
     const pre = parsePrefixes((prefsCache || getPrefs()).prefixes);
     stats.forEach((s) => { s.doc = docKey(s.name, pre); s.act = Math.max(s.u, s.r); s.k = def.val(s); });
+    const mk = (x) => { const m = markOf(x.name, st); return m ? (m.lvl === "today" ? 2 : 1) : 0; };
+    stats.forEach((x) => { x.mk = mk(x); });
     stats.sort((a, b) => {
+      if (a.mk !== b.mk) return b.mk - a.mk; // marked labels first: today, then soon
       if (a.k === null || b.k === null) return (a.k === null) - (b.k === null) || natural(a.name, b.name);
       return (dir === "asc" ? cmpVal(a.k, b.k) : cmpVal(b.k, a.k)) || natural(a.name, b.name);
     });
@@ -2506,14 +2529,15 @@ var LZString=function(){var r=String.fromCharCode,o="ABCDEFGHIJKLMNOPQRSTUVWXYZa
     stats.forEach((s) => {
       const r = railState(s);
       const active = tab === "tag" && openTagName && lc(openTagName) === lc(s.name);
+      const mk = markOf(s.name);
       list.appendChild(h("li", null, h("button", {
-        class: "rail-item " + r.c + (active ? " active" : "") + (here.has(lc(s.name)) ? " here" : ""),
+        class: "rail-item " + r.c + (active ? " active" : "") + (here.has(lc(s.name)) ? " here" : "") + (mk ? " " + MARKS[mk.lvl].cls : ""),
         title: s.name + " – " + r.t + (here.has(lc(s.name)) ? " (on this email)" : ""),
         "aria-current": active ? "true" : null,
         onclick: () => { switchTab("tag"); openTag(s.name); },
         oncontextmenu: (ev) => {
           ev.preventDefault();
-          const items = [{ label: "Open label", onClick: () => { switchTab("tag"); openTag(s.name); } }];
+          const items = [{ label: "Open label", onClick: () => { switchTab("tag"); openTag(s.name); } }].concat(markItems(s.name));
           if (isCdfLabel(s.name)) {
             items.push({ label: gccId(s.name) ? "Open in GCC" : "Add GCC link…", onClick: () => openGcc(s.name) });
             items.push({ label: "CDF files…", onClick: () => filesMenu(at(ev), s.name) });
@@ -2521,7 +2545,7 @@ var LZString=function(){var r=String.fromCharCode,o="ABCDEFGHIJKLMNOPQRSTUVWXYZa
           items.push({ label: "Delete label…", danger: true, onClick: () => deleteTag(s.name) });
           popover(at(ev), items);
         },
-      }, h("bdi", { class: "rail-name", text: s.name }), h("span", { class: "rail-meta", text: r.t }))));
+      }, h("bdi", { class: "rail-name", text: (mk ? MARKS[mk.lvl].icon + " " : "") + s.name }), h("span", { class: "rail-meta", text: r.t }))));
     });
     list.scrollTop = top;
   }
@@ -2554,6 +2578,11 @@ var LZString=function(){var r=String.fromCharCode,o="ABCDEFGHIJKLMNOPQRSTUVWXYZa
     const t = $("tagTitle");
     t.innerHTML = "";
     t.appendChild(tagChip(name));
+    const mk = markOf(name);
+    t.appendChild(h("button", { class: "markbtn" + (mk ? " on " + MARKS[mk.lvl].cls : ""), type: "button",
+      title: mk ? MARKS[mk.lvl].name + " – click to change or clear" : "Mark it to answer today or soon",
+      onclick: (ev) => popover(ev.currentTarget, markItems(name)) },
+      h("span", { text: mk ? MARKS[mk.lvl].icon + " " + MARKS[mk.lvl].name : "☆ Mark" })));
     const rows = tagRows(name);
     const total = rows.reduce((s, r) => s + r.notes.length, 0);
     const open = rows.reduce((s, r) => s + r.notes.filter((n) => !isDone(n)).length, 0);
@@ -2669,6 +2698,7 @@ var LZString=function(){var r=String.fromCharCode,o="ABCDEFGHIJKLMNOPQRSTUVWXYZa
     st.names = st.names.filter((x) => lc(x) !== lc(name));
     Object.keys(st.renamed).forEach((k) => { if (lc(k) === lc(name) || lc(st.renamed[k]) === lc(name)) delete st.renamed[k]; });
     if (st.gcc) delete st.gcc[lc(name)];
+    if (st.marks) delete st.marks[lc(name)];
     saveTagStore(st);
     if (labKeys.length) { labKeys.forEach((k) => delete idx[k]); setIndex(idx); }
     // the email open now: drop the label and its category here too
@@ -3270,7 +3300,8 @@ var LZString=function(){var r=String.fromCharCode,o="ABCDEFGHIJKLMNOPQRSTUVWXYZa
     const dv = $("tbDue");
     dv.className = "tb-v" + (nd ? " " + dueState(nd) : "");
     dv.textContent = !ctx ? "–" : !nd ? "No date" : dueState(nd) === "today" ? "Today" : dueState(nd) === "overdue" ? dueText(nd) : fmtShort(dueTs(nd.due));
-    $("tbDueCell").title = nd ? "The nearest due date of the open notes on this email: “" + nd.text.slice(0, 60) + "”" : "None of the open notes on this email has a due date";
+    $("tbDueCell").title = nd ? "Nearest due date of the open notes on this email (“" + nd.text.slice(0, 50) + "”). Click to change it."
+      : notes.some((n) => !isDone(n) && !isInfo(n)) ? "No open note on this email has a due date. Click to set one." : "Write a note to give this email a due date";
     const th = threadEntries();
     const thN = th.reduce((s, e) => s + e.notes.length, 0);
     $("tbThread").textContent = !ctx || !ctx.conv ? "–" : thN ? pl(thN, "note") + " · " + pl(th.length, "email") : "No notes";
@@ -3483,10 +3514,12 @@ var LZString=function(){var r=String.fromCharCode,o="ABCDEFGHIJKLMNOPQRSTUVWXYZa
   }
   function refreshBadges() {
     safely("rail", renderRail);
-    const a = attention(), total = a.late + a.long;
+    const a = attention();
+    const todayMarks = Object.values(getTagStore().marks || {}).filter((m) => m.lvl === "today").length;
+    const total = a.late + a.long + todayMarks;
     $("dueCount").hidden = !total;
     $("dueCount").textContent = total;
-    $("dueCount").title = a.late + " overdue or due today" + (a.long ? ", " + a.long + " waiting too long" : "");
+    $("dueCount").title = a.late + " overdue or due today" + (a.long ? ", " + a.long + " waiting too long" : "") + (todayMarks ? ", " + pl(todayMarks, "label") + " to answer today" : "");
   }
 
   // ----- Today tab -----
@@ -3510,6 +3543,26 @@ var LZString=function(){var r=String.fromCharCode,o="ABCDEFGHIJKLMNOPQRSTUVWXYZa
       cell("mine", "My court", mine.length, late ? { text: late + " overdue or due today", alert: true } : { text: mine.length ? "on time" : "nothing to do" }, "courtMine"),
       cell("theirs", "Their court", theirs.length, long ? { text: long + " waiting too long", alert: true } : { text: theirs.length ? "waiting" : "nothing pending" }, "courtTheirs")));
 
+    safely("marked", () => {
+      const st = getTagStore();
+      const marked = Object.values(st.marks || {}).filter((m) => MARKS[m.lvl] && allTagNames().some((x) => lc(x) === lc(m.name)))
+        .sort((a, b) => (a.lvl === b.lvl ? (a.at || 0) - (b.at || 0) : a.lvl === "today" ? -1 : 1));
+      if (!marked.length) return;
+      const sec = h("div", { class: "today-sec marked", style: "--c:#e0602b" }, h("h3", { class: "today-h" }, h("span", { text: "Labels to answer" }), h("span", { class: "today-n", text: String(marked.length) })));
+      const ul = h("ul", { class: "mk-list" });
+      marked.forEach((m) => {
+        const rowsL = tagRows(m.name).filter((r) => !isLabelEntry(r.e)).sort((a, b) => (b.e.v.r || b.e.v.u || 0) - (a.e.v.r || a.e.v.u || 0));
+        const latest = rowsL.find((r) => openable(r.e));
+        ul.appendChild(h("li", { class: "mk-row " + MARKS[m.lvl].cls },
+          h("button", { class: "mk-name", title: "Open the label", onclick: () => { switchTab("tag"); openTag(m.name); } },
+            h("span", { text: MARKS[m.lvl].icon }), h("bdi", { text: m.name })),
+          latest ? h("button", { class: "mk-mail linkbtn", title: "Open the latest email", onclick: () => openEmail(latestInThread(latest.e).id) },
+            h("bdi", { text: (latest.e.v.f ? latest.e.v.f + " · " : "") + fmtShort(latest.e.v.r || latest.e.v.u) })) : h("span", { class: "muted small", text: "no email yet" }),
+          h("button", { class: "ibtn sm", title: "Answered – clear the mark", "aria-label": "Clear the mark on " + m.name, onclick: () => setMark(m.name, null), html: svg("check", 13) })));
+      });
+      sec.appendChild(ul);
+      body.appendChild(sec);
+    });
     if (!rows.length) {
       body.appendChild(h("ul", { class: "notes" }, emptyState("All clear", "Items you owe show up in My court. Items you're waiting for show up in Their court.", "check")));
       return;
@@ -3767,6 +3820,14 @@ var LZString=function(){var r=String.fromCharCode,o="ABCDEFGHIJKLMNOPQRSTUVWXYZa
     $("doneToggle").onclick = () => { showDone = !showDone; renderNotes(); };
     $("doneClear").onclick = deleteDone;
     $("threadToggle").onclick = () => { threadOpen = !threadOpen; renderThread(); };
+    $("tbDueCell").onclick = () => {
+      if (!ctx || !props) return;
+      const open = notes.filter((n) => !isDone(n) && !isInfo(n));
+      if (!open.length) { switchTab("item"); $("input").focus(); return; }
+      const target = open.filter((n) => n.due).sort((a, b) => dueTs(a.due) - dueTs(b.due))[0] || open.slice().sort((a, b) => (b.created || 0) - (a.created || 0))[0];
+      snoozeMenu($("tbDueCell"), target.due, (v) => mutate(() => { const x = notes.find((y) => y.id === target.id); if (x) { x.due = v; x.updated = Date.now(); } },
+        v ? "“" + target.text.slice(0, 30) + "” due " + fmtShort(dueTs(v)) : "Due date removed"));
+    };
     $("tbThreadCell").onclick = () => { if (threadEntries().length) { switchTab("item"); threadOpen = true; renderThread(); $("threadWrap").scrollIntoView({ block: "start" }); } };
     $("replyDismiss").onclick = dismissReply;
     $("restoreGo").onclick = restoreBackup;
