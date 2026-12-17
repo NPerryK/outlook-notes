@@ -10,7 +10,7 @@ var LZString=function(){var r=String.fromCharCode,o="ABCDEFGHIJKLMNOPQRSTUVWXYZa
   // ===================================================================
   // Configuration
   // ===================================================================
-  const VERSION = "4.1.1";
+  const VERSION = "4.2.0";
   const cdfLink = window.CdfLink;
   let cdfStatus = null, cdfPubTimer = 0;
   const PROP_KEY = "mailNotes";          // custom property on the item
@@ -1786,15 +1786,48 @@ var LZString=function(){var r=String.fromCharCode,o="ABCDEFGHIJKLMNOPQRSTUVWXYZa
     replyCands = [];
     renderReply();
   }
+  // Outlook opens an email by its id. The id changes when the email is moved to another folder, so when it
+  // fails we try the id's other format, and then help you find the email: its subject is copied for Outlook's search.
+  function idVariants(id) {
+    const out = [id];
+    safely("idfmt", () => {
+      const mb = MB(), RV = Office.MailboxEnums && Office.MailboxEnums.RestVersion;
+      if (!RV) return;
+      if (/[+/]/.test(id) && mb.convertToRestId) out.push(mb.convertToRestId(id, RV.v2_0));
+      else if (/[-_]/.test(id) && mb.convertToEwsId) out.push(mb.convertToEwsId(id, RV.v2_0));
+    });
+    return out.filter((x, i) => x && out.indexOf(x) === i);
+  }
+  function entryById(id) {
+    const idx = getIndex();
+    const k = Object.keys(idx).find((x) => idx[x].id === id);
+    return k ? { key: k, v: idx[k] } : null;
+  }
   function openEmail(id, done) {
-    const fail = (why) => { if (done) done(false, why); else toast("Couldn't open it. The email may have been moved or deleted."); };
     if (POPOUT) { popOpen(id); return; }
     safely("openedFlag", () => { const ls = localStore(); if (ls) ls.setItem("myNotesOpened", JSON.stringify({ id, at: Date.now() })); });
-    try {
-      const mb = MB();
-      if (mb.displayMessageFormAsync) mb.displayMessageFormAsync(id, (r) => (ok(r) ? done && done(true) : fail(r.error && r.error.message)));
-      else { mb.displayMessageForm(id); if (done) done(true); }
-    } catch (e) { fail(e && e.message); }
+    const mb = MB();
+    const lost = (why) => {
+      const e = entryById(id);
+      const subj = e && e.v.s ? e.v.s : "";
+      const msg = subj
+        ? "Outlook can't find this email where it was (it was probably moved to another folder). Its subject is copied – paste it in Outlook's search. Once you open it, My Notes remembers its new place."
+        : "Outlook can't find this email. It may have been moved or deleted.";
+      if (subj) copyPlain(subj);
+      if (done) done(false, subj ? "it was probably moved – its subject is copied, paste it in Outlook's search" : why);
+      else dialog({ title: "Email not found", text: msg, ok: "OK", alert: true });
+    };
+    if (!mb.displayMessageFormAsync) {
+      try { mb.displayMessageForm(id); if (done) done(true); } catch (e) { lost(e && e.message); }
+      return;
+    }
+    const tries = idVariants(id);
+    const next = (i, why) => {
+      if (i >= tries.length) return lost(why);
+      try { mb.displayMessageFormAsync(tries[i], (r) => (ok(r) ? done && done(true) : next(i + 1, r.error && r.error.message))); }
+      catch (e) { next(i + 1, e && e.message); }
+    };
+    next(0);
   }
 
   // ===================================================================
@@ -2196,10 +2229,12 @@ var LZString=function(){var r=String.fromCharCode,o="ABCDEFGHIJKLMNOPQRSTUVWXYZa
     $("railToggle").onclick = () => { const st = getTagStore(); st.rail = st.rail === false; saveTagStore(st); renderRail(); };
     $("railOpen").onclick = () => { const st = getTagStore(); st.rail = true; saveTagStore(st); renderRail(); };
     $("railAll").onclick = () => { openTagName = null; switchTab("tag"); renderRail(); };
+    $("railCols").onclick = () => { const st = getTagStore(); st.railCols = st.railCols === 2 ? 1 : 2; saveTagStore(st); renderRail(); };
     const grip = $("railGrip");
-    const maxW = () => Math.max(RAIL_MIN, Math.min(RAIL_MAX, window.innerWidth - 200));
-    const setW = (w) => { w = Math.round(Math.max(RAIL_MIN, Math.min(maxW(), w))); document.documentElement.style.setProperty("--railw", w + "px"); return w; };
-    const saveW = (w) => { const st = getTagStore(); st.railW = w; saveTagStore(st); };
+    const two = () => getTagStore().railCols === 2;
+    const maxW = () => Math.max(RAIL_MIN, Math.min(two() ? RAIL_MAX2 : RAIL_MAX, window.innerWidth - 200));
+    const setW = (w) => { w = Math.round(Math.max(two() ? RAIL_MIN2 : RAIL_MIN, Math.min(maxW(), w))); document.documentElement.style.setProperty("--railw", w + "px"); return w; };
+    const saveW = (w) => { const st = getTagStore(); st[two() ? "railW2" : "railW"] = w; saveTagStore(st); };
     let dragging = false, lastW = 0;
     grip.onpointerdown = (ev) => {
       ev.preventDefault(); dragging = true; lastW = 0;
@@ -2209,14 +2244,14 @@ var LZString=function(){var r=String.fromCharCode,o="ABCDEFGHIJKLMNOPQRSTUVWXYZa
     grip.onpointermove = (ev) => { if (dragging) lastW = setW(ev.clientX); };
     const end = () => { if (!dragging) return; dragging = false; document.body.classList.remove("rail-drag"); if (lastW) saveW(lastW); };
     grip.onpointerup = end; grip.onpointercancel = end;
-    grip.ondblclick = () => saveW(setW(RAIL_DEF));
+    grip.ondblclick = () => saveW(setW(two() ? RAIL_DEF2 : RAIL_DEF));
     grip.onkeydown = (ev) => {
-      const cur = getTagStore().railW || RAIL_DEF;
+      const cur = (two() ? getTagStore().railW2 : getTagStore().railW) || (two() ? RAIL_DEF2 : RAIL_DEF);
       if (ev.key === "ArrowRight" || ev.key === "ArrowLeft") { ev.preventDefault(); saveW(setW(cur + (ev.key === "ArrowRight" ? 12 : -12))); }
     };
     renderRail();
   }
-  const RAIL_MIN = 72, RAIL_MAX = 320, RAIL_DEF = 92;
+  const RAIL_MIN = 72, RAIL_MAX = 320, RAIL_DEF = 92, RAIL_MIN2 = 130, RAIL_MAX2 = 440, RAIL_DEF2 = 176;
 
   // ----- drag emails from the message list into the pane: they're attached to the email you're writing -----
   let dropTimer = 0;
@@ -2371,7 +2406,13 @@ var LZString=function(){var r=String.fromCharCode,o="ABCDEFGHIJKLMNOPQRSTUVWXYZa
     document.body.classList.toggle("rail-on", on);
     document.body.classList.toggle("rail-min", !on);
     if (!on) return;
-    const w = Math.max(RAIL_MIN, Math.min(RAIL_MAX, Math.min(st.railW || (window.innerWidth < 380 ? 80 : RAIL_DEF), Math.max(RAIL_MIN, window.innerWidth - 200))));
+    const two = st.railCols === 2;
+    document.body.classList.toggle("rail-two", two);
+    $("railCols").setAttribute("aria-pressed", two ? "true" : "false");
+    $("railCols").title = two ? "Show labels in one column" : "Show labels in two columns";
+    const lo = two ? RAIL_MIN2 : RAIL_MIN, hi = two ? RAIL_MAX2 : RAIL_MAX;
+    const want = two ? st.railW2 || (window.innerWidth < 380 ? 2 * 80 : RAIL_DEF2) : st.railW || (window.innerWidth < 380 ? 80 : RAIL_DEF);
+    const w = Math.max(RAIL_MIN, Math.min(hi, Math.max(lo, Math.min(want, window.innerWidth - 200))));
     document.documentElement.style.setProperty("--railw", w + "px");
     $("railGrip").setAttribute("aria-valuenow", w);
     const stats = tagStats();

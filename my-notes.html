@@ -521,6 +521,11 @@
     .rail-title:hover { color: var(--ink); }
     .rail-title span { font-weight: 500; color: var(--ink3); }
     .rail-list { list-style: none; margin: 0; padding: 4px 0 24px; overflow-y: auto; flex: 1; scrollbar-width: thin; }
+    body.rail-two .rail-list { display: grid; grid-template-columns: 1fr 1fr; align-content: start; }
+    body.rail-two .rail-list > li { min-width: 0; }
+    body.rail-two .rail-list > li:nth-child(odd) { border-inline-end: 1px solid var(--rule2); }
+    body.rail-two .rail-empty { grid-column: 1 / -1; }
+    #railCols[aria-pressed="true"] { color: var(--blue); }
     .rail-item { display: block; width: 100%; border: 0; background: none; text-align: start; padding: 5px 6px 5px 9px;
       border-inline-start: 3px solid var(--sc, transparent); color: var(--ink); line-height: 1.25; }
     .rail-item:hover { background: var(--rule2); }
@@ -613,6 +618,7 @@
   <aside class="rail" id="rail" aria-label="Labels">
     <div class="rail-head">
       <button class="rail-title" id="railAll" title="Show all labels">Labels <span id="railCount"></span></button>
+      <button class="ibtn sm" id="railCols" type="button" aria-label="Two columns" aria-pressed="false"><svg viewBox="0 0 16 16" width="13" height="13" fill="none" stroke="currentColor" stroke-width="1.5"><rect x="2.5" y="3" width="4.5" height="10" rx="1"/><rect x="9" y="3" width="4.5" height="10" rx="1"/></svg></button>
       <button class="ibtn sm" id="railToggle" title="Hide the label list" aria-label="Hide the label list"><svg viewBox="0 0 16 16" width="13" height="13" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M10 3.5L5.5 8l4.5 4.5"/></svg></button>
     </div>
     <ul class="rail-list" id="railList"></ul>
@@ -990,6 +996,6 @@
   </div>
   <div class="toast" id="toast" role="status" aria-live="polite"></div>
   <script src="cdf-link.js?v=3.4.0"></script>
-  <script src="my-notes.js?v=4.1.1"></script>
+  <script src="my-notes.js?v=4.2.0"></script>
 </body>
 </html>
