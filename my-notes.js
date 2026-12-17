@@ -10,7 +10,7 @@ var LZString=function(){var r=String.fromCharCode,o="ABCDEFGHIJKLMNOPQRSTUVWXYZa
   // ===================================================================
   // Configuration
   // ===================================================================
-  const VERSION = "4.3.1";
+  const VERSION = "4.4.0";
   const cdfLink = window.CdfLink;
   let cdfStatus = null, cdfPubTimer = 0;
   const PROP_KEY = "mailNotes";          // custom property on the item
@@ -2296,6 +2296,11 @@ var LZString=function(){var r=String.fromCharCode,o="ABCDEFGHIJKLMNOPQRSTUVWXYZa
     $("railToggle").onclick = () => { const st = getTagStore(); st.rail = st.rail === false; saveTagStore(st); renderRail(); };
     $("railOpen").onclick = () => { const st = getTagStore(); st.rail = true; saveTagStore(st); renderRail(); };
     $("railAll").onclick = () => { openTagName = null; switchTab("tag"); renderRail(); };
+    ["railQ1", "railQ2"].forEach((id) => {
+      const inp = $(id);
+      inp.addEventListener("input", () => renderRail());
+      inp.addEventListener("keydown", (e) => { if (e.key === "Escape") { inp.value = ""; renderRail(); } });
+    });
     $("railCols").onclick = () => { const st = getTagStore(); st.railCols = st.railCols === 2 ? 1 : 2; saveTagStore(st); renderRail(); };
     const grip = $("railGrip");
     const two = () => getTagStore().railCols === 2;
@@ -2486,10 +2491,18 @@ var LZString=function(){var r=String.fromCharCode,o="ABCDEFGHIJKLMNOPQRSTUVWXYZa
     stats.forEach((s) => { s.stage = stageOf(s.name, st); });
     applySort(stats, st);
     const here = new Set(ctx ? [...emailTags, ...notes.flatMap((n) => n.tags)].map(lc) : []);
-    const list = $("railList");
-    list.innerHTML = "";
+    const two2 = st.railCols === 2;
+    fillRail($("railList"), stats, here, $("railQ1").value);
+    if (two2) fillRail($("railList2"), stats, here, $("railQ2").value);
     $("railCount").textContent = stats.length || "";
-    if (!stats.length) { list.appendChild(h("li", { class: "rail-empty", text: "No labels yet" })); return; }
+    return;
+  }
+  function fillRail(list, all, here, q) {
+    q = lc(String(q || "").trim());
+    const stats = q ? all.filter((x) => lc(x.name).includes(q)) : all;
+    const top = list.scrollTop; // each column keeps its own scroll position
+    list.innerHTML = "";
+    if (!stats.length) { list.appendChild(h("li", { class: "rail-empty", text: q ? "No match" : "No labels yet" })); return; }
     stats.forEach((s) => {
       const r = railState(s);
       const active = tab === "tag" && openTagName && lc(openTagName) === lc(s.name);
@@ -2510,8 +2523,7 @@ var LZString=function(){var r=String.fromCharCode,o="ABCDEFGHIJKLMNOPQRSTUVWXYZa
         },
       }, h("bdi", { class: "rail-name", text: s.name }), h("span", { class: "rail-meta", text: r.t }))));
     });
-    const act = list.querySelector(".active");
-    if (act && act.scrollIntoView) { try { act.scrollIntoView({ block: "nearest" }); } catch (e) { /* old engine */ } }
+    list.scrollTop = top;
   }
   // notes that belong to a label: all notes if the email has the label, otherwise notes with it
   function notesWithTag(e, name) {
@@ -3257,12 +3269,13 @@ var LZString=function(){var r=String.fromCharCode,o="ABCDEFGHIJKLMNOPQRSTUVWXYZa
     const nd = notes.filter((n) => dueState(n)).sort((a, b) => dueTs(a.due) - dueTs(b.due))[0];
     const dv = $("tbDue");
     dv.className = "tb-v" + (nd ? " " + dueState(nd) : "");
-    dv.textContent = !nd ? "–" : dueState(nd) === "today" ? "Today" : dueState(nd) === "overdue" ? dueText(nd) : fmtShort(dueTs(nd.due));
+    dv.textContent = !ctx ? "–" : !nd ? "No date" : dueState(nd) === "today" ? "Today" : dueState(nd) === "overdue" ? dueText(nd) : fmtShort(dueTs(nd.due));
+    $("tbDueCell").title = nd ? "The nearest due date of the open notes on this email: “" + nd.text.slice(0, 60) + "”" : "None of the open notes on this email has a due date";
     const th = threadEntries();
     const thN = th.reduce((s, e) => s + e.notes.length, 0);
-    $("tbThread").textContent = !ctx || !ctx.conv ? "–" : thN ? pl(thN, "note") : "None";
-    $("tbThreadCell").title = thN ? pl(thN, "note") + " on " + pl(th.length, "other email") + " in this conversation. Click to show."
-      : "Notes on other emails in this conversation";
+    $("tbThread").textContent = !ctx || !ctx.conv ? "–" : thN ? pl(thN, "note") + " · " + pl(th.length, "email") : "No notes";
+    $("tbThreadCell").title = thN ? pl(thN, "note") + " written on " + pl(th.length, "other email") + " of this conversation (earlier emails, replies, forwards). Click to see them."
+      : "No notes on the other emails of this conversation";
     $("tbThreadCell").classList.toggle("link", !!thN);
     const used = spaceUsed();
     const pct = Math.round(used * 100);

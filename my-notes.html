@@ -521,10 +521,12 @@
     .rail-title:hover { color: var(--ink); }
     .rail-title span { font-weight: 500; color: var(--ink3); }
     .rail-list { list-style: none; margin: 0; padding: 4px 0 24px; overflow-y: auto; flex: 1; scrollbar-width: thin; }
-    body.rail-two .rail-list { display: grid; grid-template-columns: 1fr 1fr; align-content: start; }
-    body.rail-two .rail-list > li { min-width: 0; }
-    body.rail-two .rail-list > li:nth-child(odd) { border-inline-end: 1px solid var(--rule2); }
-    body.rail-two .rail-empty { grid-column: 1 / -1; }
+    .rail-cols { flex: 1; min-height: 0; display: flex; }
+    .rail-col { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+    .rail-col2 { display: none; border-inline-start: 1px solid var(--rule); }
+    body.rail-two .rail-col2 { display: flex; }
+    .rail-q { margin: 6px 6px 2px; min-width: 0; padding: 3px 6px; border: 1px solid var(--rule); border-radius: 5px; background: var(--paper); color: var(--ink); font: inherit; font-size: 11.5px; }
+    .rail-q:focus { outline: 2px solid var(--blue); outline-offset: -1px; }
     #railCols[aria-pressed="true"] { color: var(--blue); }
     .rail-item { display: block; width: 100%; border: 0; background: none; text-align: start; padding: 5px 6px 5px 9px;
       border-inline-start: 3px solid var(--sc, transparent); color: var(--ink); line-height: 1.25; }
@@ -621,7 +623,16 @@
       <button class="ibtn sm" id="railCols" type="button" aria-label="Two columns" aria-pressed="false"><svg viewBox="0 0 16 16" width="13" height="13" fill="none" stroke="currentColor" stroke-width="1.5"><rect x="2.5" y="3" width="4.5" height="10" rx="1"/><rect x="9" y="3" width="4.5" height="10" rx="1"/></svg></button>
       <button class="ibtn sm" id="railToggle" title="Hide the label list" aria-label="Hide the label list"><svg viewBox="0 0 16 16" width="13" height="13" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M10 3.5L5.5 8l4.5 4.5"/></svg></button>
     </div>
-    <ul class="rail-list" id="railList"></ul>
+    <div class="rail-cols">
+      <div class="rail-col">
+        <input class="rail-q" id="railQ1" type="search" placeholder="Search" aria-label="Search labels (column 1)" spellcheck="false">
+        <ul class="rail-list" id="railList"></ul>
+      </div>
+      <div class="rail-col rail-col2">
+        <input class="rail-q" id="railQ2" type="search" placeholder="Search" aria-label="Search labels (column 2)" spellcheck="false">
+        <ul class="rail-list" id="railList2"></ul>
+      </div>
+    </div>
     <div class="rail-grip" id="railGrip" role="separator" aria-orientation="vertical" aria-label="Resize the label list" aria-valuemin="72" aria-valuemax="320" tabindex="0" title="Drag to resize · double-click to reset"></div>
   </aside>
   <button class="rail-open" id="railOpen" title="Show the label list" aria-label="Show the label list"><svg viewBox="0 0 16 16" width="13" height="13" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M6 3.5L10.5 8 6 12.5"/></svg><span>Labels</span></button>
@@ -663,8 +674,8 @@
       <div class="tb-subj"><span class="ic" id="tbIcon"></span><div id="subject">Loading…</div></div>
       <div class="tb-row">
         <div class="tb-cell"><span class="tb-k">Notes</span><span class="tb-v" id="tbNotes">–</span></div>
-        <div class="tb-cell"><span class="tb-k">Next due</span><span class="tb-v" id="tbDue">–</span></div>
-        <button class="tb-cell" id="tbThreadCell" title="Notes on other emails in this conversation"><span class="tb-k">Thread</span><span class="tb-v" id="tbThread">–</span></button>
+        <div class="tb-cell" id="tbDueCell" title="The nearest due date of the open notes on this email"><span class="tb-k">Next due date</span><span class="tb-v" id="tbDue">–</span></div>
+        <button class="tb-cell" id="tbThreadCell" title="Notes written on other emails of this conversation (earlier emails, replies, forwards)"><span class="tb-k">Other emails in thread</span><span class="tb-v" id="tbThread">–</span></button>
       </div>
       <div class="tb-labels" id="elRow" hidden>
         <span class="ic" title="Labels on this email" aria-hidden="true"><svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"><path d="M2.5 2.5h5l6 6-5 5-6-6z"/><circle cx="5.3" cy="5.3" r=".8"/></svg></span>
@@ -1009,6 +1020,6 @@
   </div>
   <div class="toast" id="toast" role="status" aria-live="polite"></div>
   <script src="cdf-link.js?v=3.4.0"></script>
-  <script src="my-notes.js?v=4.3.1"></script>
+  <script src="my-notes.js?v=4.4.0"></script>
 </body>
 </html>
