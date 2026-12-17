@@ -10,7 +10,7 @@ var LZString=function(){var r=String.fromCharCode,o="ABCDEFGHIJKLMNOPQRSTUVWXYZa
   // ===================================================================
   // Configuration
   // ===================================================================
-  const VERSION = "4.2.0";
+  const VERSION = "4.3.0";
   const cdfLink = window.CdfLink;
   let cdfStatus = null, cdfPubTimer = 0;
   const PROP_KEY = "mailNotes";          // custom property on the item
@@ -929,6 +929,7 @@ var LZString=function(){var r=String.fromCharCode,o="ABCDEFGHIJKLMNOPQRSTUVWXYZa
   function gotProps(res) {
     {
       props = res.value;
+      safely("freshId", refreshStoredId);
       notes = decodeNotes(props.get(PROP_KEY));
       draftKey = ctx.compose ? props.get(DKEY_PROP) || null : null;
       emailTags = []; lblAt = 0; lblOff = [];
@@ -1798,6 +1799,43 @@ var LZString=function(){var r=String.fromCharCode,o="ABCDEFGHIJKLMNOPQRSTUVWXYZa
     });
     return out.filter((x, i) => x && out.indexOf(x) === i);
   }
+  // An email moved to another folder gets a new id: whenever it is opened, the overview learns the new one.
+  function refreshStoredId() {
+    if (!ctx || ctx.compose || POPOUT) return;
+    const key = ctx.item.internetMessageId, id = ctx.item.itemId;
+    if (!key || !id) return;
+    const idx = getIndex();
+    if (idx[key] && idx[key].id !== id) { idx[key].id = id; setIndex(idx); }
+  }
+
+  // ----- search the whole mailbox through Microsoft Graph (optional; needs an app registration) -----
+  let msalApp = null, msalFor = "";
+  function loadScript(src) {
+    return new Promise((res, rej) => { const sc = document.createElement("script"); sc.src = src; sc.onload = res; sc.onerror = () => rej(new Error("Couldn't load " + src)); document.head.appendChild(sc); });
+  }
+  async function graphToken(interactive) {
+    const cid = (getTagStore().graphId || "").trim();
+    if (!cid) throw new Error("not set up");
+    if (!window.msal) await loadScript("msal-browser.min.js");
+    if (!msalApp || msalFor !== cid) {
+      msalApp = await window.msal.createNestablePublicClientApplication({ auth: { clientId: cid, authority: "https://login.microsoftonline.com/common" } });
+      msalFor = cid;
+    }
+    const req = { scopes: ["Mail.Read"] };
+    try { return (await msalApp.acquireTokenSilent(req)).accessToken; }
+    catch (e) { if (!interactive) throw e; return (await msalApp.acquireTokenPopup(req)).accessToken; }
+  }
+  async function graphFindId(imid, interactive) {
+    const tok = await graphToken(interactive);
+    const q = "https://graph.microsoft.com/v1.0/me/messages?$select=id,subject&$top=2&$filter=" + encodeURIComponent("internetMessageId eq '" + String(imid).replace(/'/g, "''") + "'");
+    const r = await fetch(q, { headers: { Authorization: "Bearer " + tok } });
+    if (!r.ok) throw new Error("Microsoft 365 answered " + r.status);
+    const j = await r.json();
+    const m = j.value && j.value[0];
+    if (!m) return null;
+    const RV = Office.MailboxEnums && Office.MailboxEnums.RestVersion;
+    return MB().convertToEwsId && RV ? MB().convertToEwsId(m.id, RV.v2_0) : m.id;
+  }
   function entryById(id) {
     const idx = getIndex();
     const k = Object.keys(idx).find((x) => idx[x].id === id);
@@ -1810,12 +1848,27 @@ var LZString=function(){var r=String.fromCharCode,o="ABCDEFGHIJKLMNOPQRSTUVWXYZa
     const lost = (why) => {
       const e = entryById(id);
       const subj = e && e.v.s ? e.v.s : "";
-      const msg = subj
-        ? "Outlook can't find this email where it was (it was probably moved to another folder). Its subject is copied – paste it in Outlook's search. Once you open it, My Notes remembers its new place."
-        : "Outlook can't find this email. It may have been moved or deleted.";
-      if (subj) copyPlain(subj);
-      if (done) done(false, subj ? "it was probably moved – its subject is copied, paste it in Outlook's search" : why);
-      else dialog({ title: "Email not found", text: msg, ok: "OK", alert: true });
+      const manual = () => {
+        const q = subj ? '"' + subj.replace(/"/g, "") + '"' : "";
+        const msg = subj
+          ? "Outlook can't find this email where it was – it was probably moved to another folder. Its subject is copied: paste it in Outlook's search (search “All folders”). Once you open it, My Notes remembers its new place." +
+            (getTagStore().graphId ? "" : " To have My Notes find moved emails by itself, set up Reports → Find moved emails.")
+          : "Outlook can't find this email. It may have been moved or deleted.";
+        if (q) copyPlain(q);
+        if (done) done(false, subj ? "it was probably moved – its subject is copied, paste it in Outlook's search" : why);
+        else dialog({ title: "Email not found", text: msg, ok: "OK", alert: true });
+      };
+      // with mailbox search set up: find it in any folder by its permanent Internet message id
+      if (e && e.key && e.key.charAt(0) === "<" && getTagStore().graphId) {
+        if (!done) toast("Looking for the email in all folders…");
+        graphFindId(e.key, true).then((nid) => {
+          if (!nid) return manual();
+          const idx = getIndex(); if (idx[e.key]) { idx[e.key].id = nid; setIndex(idx); }
+          mb.displayMessageFormAsync(nid, (r) => (ok(r) ? done && done(true) : manual()));
+        }).catch(() => manual());
+        return;
+      }
+      manual();
     };
     if (!mb.displayMessageFormAsync) {
       try { mb.displayMessageForm(id); if (done) done(true); } catch (e) { lost(e && e.message); }
@@ -3713,6 +3766,23 @@ var LZString=function(){var r=String.fromCharCode,o="ABCDEFGHIJKLMNOPQRSTUVWXYZa
     $("tagNew").onclick = newTag;
     $("tagBack").onclick = () => { openTagName = null; renderTags(); renderRail(); };
     $("loadRetry").onclick = () => loadItem();
+    safely("mbx", () => {
+      $("mbxId").value = getTagStore().graphId || "";
+      const state = (t, bad) => { $("mbxState").textContent = t; $("mbxState").style.color = bad ? "var(--danger)" : ""; };
+      if (getTagStore().graphId) state("Set up");
+      $("mbxTest").onclick = async () => {
+        const v = $("mbxId").value.trim();
+        const st = getTagStore(); st.graphId = v; saveTagStore(st); msalApp = null;
+        if (!v) { state("Off"); return; }
+        if (!/^[0-9a-f-]{36}$/i.test(v)) { state("That doesn't look like an Application (client) ID", true); return; }
+        state("Connecting…");
+        try {
+          const tok = await graphToken(true);
+          const r = await fetch("https://graph.microsoft.com/v1.0/me/messages?$top=1&$select=id", { headers: { Authorization: "Bearer " + tok } });
+          state(r.ok ? "Works – moved emails will be found in all folders" : "Signed in, but reading mail was refused (" + r.status + "). Mail.Read permission is missing or not consented.", !r.ok);
+        } catch (e) { state("Couldn't connect: " + ((e && (e.errorMessage || e.message)) || e).toString().slice(0, 160), true); }
+      };
+    });
     safely("pinTip", () => {
       const st = getTagStore();
       $("pinTip").hidden = !!st.pinTip;

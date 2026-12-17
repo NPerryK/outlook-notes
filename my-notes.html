@@ -979,6 +979,19 @@
           <button class="btn wide" id="backupGo">Email me a backup</button>
         </div>
       </details>
+
+      <details class="panel" id="mbxPanel">
+        <summary><span class="ic"><svg viewBox="0 0 16 16" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><circle cx="7" cy="7" r="4.5"/><path d="M10.5 10.5L14 14"/></svg></span>Find moved emails<span class="ic chev"><svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"><path d="M6 3.5L10.5 8 6 12.5"/></svg></span></summary>
+        <div class="panel-body">
+          <div class="hint" style="margin:0 0 8px">Lets My Notes search your whole mailbox (all folders) for an email that was moved, through Microsoft 365. It needs an app registration in your organization – see the steps My Notes' author sent you.</div>
+          <label class="flabel" for="mbxId" style="display:block">Application (client) ID</label>
+          <input class="field" id="mbxId" dir="ltr" spellcheck="false" placeholder="00000000-0000-0000-0000-000000000000">
+          <div style="display:flex;gap:8px;margin-top:8px;align-items:center;flex-wrap:wrap">
+            <button class="btn sm primary" id="mbxTest" type="button">Save and test</button>
+            <span class="hint" id="mbxState" style="margin:0"></span>
+          </div>
+        </div>
+      </details>
     </section>
   </main>
 
@@ -996,6 +1009,6 @@
   </div>
   <div class="toast" id="toast" role="status" aria-live="polite"></div>
   <script src="cdf-link.js?v=3.4.0"></script>
-  <script src="my-notes.js?v=4.2.0"></script>
+  <script src="my-notes.js?v=4.3.0"></script>
 </body>
 </html>
